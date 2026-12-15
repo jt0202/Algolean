@@ -33,12 +33,18 @@ lemma heapCompare_min {x y : β} :
 lemma heapCompare_max {x y : β} :
     heapCompare .max x y = (y ≤ x) := by simp [heapCompare]
 
+abbrev parent (i : ℕ) := (i - 1) / 2
+
+lemma parent_lt_of_lt {i n : ℕ} (hi : i < n) : parent i < n := by
+  unfold parent
+  refine (Nat.div_lt_iff_lt_mul (by decide)).mpr (by grind)
+
+lemma parent_lt_self_of_ne_zero {i : ℕ} (hi : i ≠ 0) : parent i < i := by
+  simp [parent]
+  grind
+
 def isHeapAt (l : List (α × β)) (i : ℕ) (hi : i < l.length) (s : Strategy) : Bool :=
-  if h₁ : 2*i+1 < l.length then
-    if h₂ : 2*i+2 < l.length then
-      heapCompare s l[i].2 l[2*i+1].2 ∧ heapCompare s l[i].2 l[2*i+2].2
-    else heapCompare s l[i].2 l[2*i+1].2
-  else true
+  heapCompare s (l[parent i]'(parent_lt_of_lt hi)).2 l[i].2
 
 def isHeap (l : List (α × β)) (s : Strategy) := ∀ (i : ℕ) (hi : i < l.length), isHeapAt l i hi s
 
@@ -166,39 +172,44 @@ def heapifyUp (state : heapState α β) (s : Strategy) (i : ℕ) (hi : i < state
   if i = 0
   then state
   else
-    let parent := (i-1)/2
     let (eq := hl) l := state.list
-    have hp : parent < l.length := by grind
-    if heapCompare s l[parent].2 l[i].2
+    have hp : (parent i) < l.length := parent_lt_of_lt hi
+    if heapCompare s l[parent i].2 l[i].2
     then state
-    else heapifyUp (heapSwap state i parent hi hp) s parent (by simp[hp, ← hl])
+    else heapifyUp (heapSwap state i (parent i) hi hp) s (parent i) (by simp[hp, ← hl])
+termination_by i
+decreasing_by
+  (expose_names; exact parent_lt_self_of_ne_zero h)
 
-lemma heapWF_heapifyUp {state : heapState α β} {s : Strategy} {i : ℕ} (hi : i < state.list.length)
-  (h₁ : ∀ (j : ℕ) (hj : j < state.list.length), isHeapAt state.list j hj s ∨ ((j = (i - 1) / 2) ∧ j ≠ i))
-  (h₂ : ∀ (h' : 2 * i + 1 < state.list.length),
-    heapCompare s state.list[(i - 1) / 2].2 state.list[2 * i + 1].2)
-  (h₃ : ∀ (h' : 2 * i + 2 < state.list.length),
-    heapCompare s state.list[(i - 1) / 2].2 state.list[2 * i + 2].2)
-  (h₄ : positionMapCorrect state) :
-    heapWF (heapifyUp state s i hi) s := by
+@[simp, grind =]
+lemma length_heapifyUp {state : heapState α β} {s : Strategy} {i : ℕ} (hi : i < state.list.length) :
+    (heapifyUp state s i hi).list.length = state.list.length := by
+  induction i using Nat.strongRecOn generalizing state with
+  | ind i ih =>
+    unfold heapifyUp
+    by_cases hi' : i = 0
+    · simp [hi']
+    · simp [hi']
+      split
+      · rfl
+      · simp [ih, parent_lt_self_of_ne_zero hi']
+
+lemma isHeapAt_heapifyUp {state : heapState α β} {s : Strategy} {i : ℕ} (hi : i < state.list.length) :
+    isHeapAt (heapifyUp state s i hi).list i (by simp[hi]) s ∧
+    ∀ (j : ℕ) (hj : j < state.list.length), isHeapAt state.list j hj s →
+      isHeapAt (heapifyUp state s i hi).list j (by simp[hj]) s := by
   induction i using Nat.strongRecOn generalizing state with
   | ind i ih =>
     by_cases hi' : i = 0
-    · simp [heapifyUp, heapWF, h₄, isHeap, hi']
-      simp [hi'] at h₁
-      apply h₁
+    · simp [hi', heapifyUp, isHeapAt]
     · unfold heapifyUp
       simp [hi']
       split
-      · simp [heapWF, h₄, isHeap]
-        intro j hj
-        specialize h₁ j hj
-        by_cases hj' : j = (i - 1) / 2
-        · simp [isHeapAt, hj']
+      · rename_i h
+        simp [isHeapAt, h]
+      · sorry
 
-          sorry
-        · sorry
-      · apply ih
+
 
 def heapifyDown (l : List (α × β)) (s : Strategy) (i : ℕ) (hi : i < l.length) : List (α × β) :=
   let (eq := hj) j := swapTarget l s i hi
